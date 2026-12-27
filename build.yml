@@ -1,0 +1,44 @@
+name: Build IPA
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build (unsigned)
+        run: |
+          set -o pipefail
+          xcodebuild -version
+          xcodebuild -project KassaPOS.xcodeproj -target KassaPOS \
+            -configuration Release -sdk iphoneos \
+            SYMROOT="$PWD/build" CODE_SIGNING_ALLOWED=NO \
+            build 2>&1 | tee build.log
+
+      - name: Package IPA
+        run: |
+          brew install ldid
+          mkdir Payload
+          cp -R build/Release-iphoneos/KassaPOS.app Payload/
+          # права для NFC, их сохраняет TrollStore
+          ldid -Sentitlements.plist Payload/KassaPOS.app/KassaPOS
+          zip -qr KassaPOS.ipa Payload
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: KassaPOS-ipa
+          path: KassaPOS.ipa
+
+      - name: Show errors
+        if: failure()
+        run: grep -E "error:" build.log | sort -u || true
+
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: build-log
+          path: build.log
